@@ -65,7 +65,10 @@ export const useManagerTicketsBootstrap = () => {
 
 export const useManagerTicketsMutations = () => {
   return {
+    createTicket: ManagerTicketsAPI.createTicket,
     updateTicket: ManagerTicketsAPI.updateTicket,
+    changeTicketStatus: ManagerTicketsAPI.changeTicketStatus,
+    assignTicket: ManagerTicketsAPI.assignTicket,
     getAbaqueById: ManagerTicketsAPI.getAbaqueById,
     createNotification: ManagerTicketsAPI.createNotification,
   };

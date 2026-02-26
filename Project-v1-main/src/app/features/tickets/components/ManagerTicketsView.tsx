@@ -4,7 +4,6 @@ import { toast } from 'sonner';
 import { PageHeader } from '../../../components/common/PageHeader';
 import { useAuth } from '../../../context/AuthContext';
 import { getBaseRouteForRole } from '../../../context/roleRouting';
-import { createTicketWithUnifiedFlow } from '../../../services/ticketCreation';
 import {
   Abaque,
   AbaqueComplexity,
@@ -12,7 +11,6 @@ import {
   SAPModule,
   Ticket,
   TicketComplexity,
-  TicketEvent,
   TicketNature,
   TicketStatus,
   WricefObject,
@@ -30,8 +28,8 @@ import { EMPTY_FORM, TicketForm, ViewMode } from './types';
 export const ManagerTicketsView: React.FC = () => {
   const { currentUser } = useAuth();
   const navigate = useNavigate();
-  const { projects, setProjects, users, tickets, setTickets, loading } = useManagerTicketsBootstrap();
-  const { updateTicket, getAbaqueById } = useManagerTicketsMutations();
+  const { projects, users, tickets, setTickets, loading } = useManagerTicketsBootstrap();
+  const { createTicket, updateTicket, changeTicketStatus, getAbaqueById } = useManagerTicketsMutations();
 
   const isViewOnly = false;
   const [form, setForm] = useState<TicketForm>(EMPTY_FORM);
@@ -245,33 +243,42 @@ export const ManagerTicketsView: React.FC = () => {
         ? users.find((user) => user.id === form.assignedTo)
         : undefined;
 
-      const { ticket: created, updatedProject } = await createTicketWithUnifiedFlow({
-        project,
-        wricefObjects,
-        existingProjectTickets: tickets.filter((ticket) => ticket.projectId === project.id),
+      const existingProjectTickets = tickets.filter((ticket) => ticket.projectId === project.id);
+      const usedRefs = new Set(existingProjectTickets.map((ticket) => ticket.wricefId.trim().toLowerCase()));
+      const manualWricefValue = form.wricefId.trim();
+      const selectedWricefValue = !isManualWricef ? manualWricefValue : '';
+
+      const resolveAutoManualWricef = (): string => {
+        let sequence = existingProjectTickets.length + 1;
+        let candidate = `W-${String(sequence).padStart(3, '0')}`;
+        while (usedRefs.has(candidate.toLowerCase())) {
+          sequence += 1;
+          candidate = `W-${String(sequence).padStart(3, '0')}`;
+        }
+        return candidate;
+      };
+
+      const wricefId = selectedWricefValue || manualWricefValue || resolveAutoManualWricef();
+
+      const created = await createTicket({
+        projectId: project.id,
         createdBy: currentUser.id,
         assignedTo: form.assignedTo || undefined,
         assignedToRole: assignedUser?.role,
         priority: form.priority,
         nature: form.nature,
-        title: form.title.trim(),
-        description: form.description.trim(),
+        title: form.title,
+        description: form.description,
         dueDate: form.dueDate || undefined,
         module: form.module,
         complexity: form.complexity,
         estimationHours: form.estimationHours,
+        wricefId,
         estimatedViaAbaque: Boolean(abaqueEntry && form.estimationHours === abaqueEntry.standardHours),
-        selectedWricefObjectId: !isManualWricef ? form.wricefId.trim() || undefined : undefined,
-        manualWricefId: isManualWricef ? form.wricefId.trim() || undefined : undefined,
         creationComment: 'Ticket created',
       });
 
       setTickets((previous) => [created, ...previous]);
-      if (updatedProject) {
-        setProjects((previous) =>
-          previous.map((item) => (item.id === updatedProject.id ? updatedProject : item))
-        );
-      }
 
       setForm(EMPTY_FORM);
       setShowCreate(false);
@@ -286,20 +293,8 @@ export const ManagerTicketsView: React.FC = () => {
   const changeStatus = async (ticket: Ticket, newStatus: TicketStatus) => {
     if (!currentUser) return;
 
-    const event: TicketEvent = {
-      id: `te${Date.now()}`,
-      timestamp: new Date().toISOString(),
-      userId: currentUser.id,
-      action: 'STATUS_CHANGE',
-      fromValue: ticket.status,
-      toValue: newStatus,
-    };
-
     try {
-      const updated = await updateTicket(ticket.id, {
-        status: newStatus,
-        history: [...(ticket.history || []), event],
-      });
+      const updated = await changeTicketStatus(ticket, newStatus, currentUser.id);
       setTickets((previous) => previous.map((item) => (item.id === ticket.id ? updated : item)));
       if (selectedTicket?.id === ticket.id) {
         setSelectedTicket(updated);
